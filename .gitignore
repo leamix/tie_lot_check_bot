@@ -3,6 +3,9 @@
 !.env.example
 Makefile
 DEPLOY.md
+memory/*
+!memory/.gitkeep
+docs/
 
 # Python/runtime artifacts
 __pycache__/
@@ -15,6 +18,7 @@ build/
 *.egg-info/
 .pytest_cache/
 .coverage
+.rsync-exclude
 
 # Local browser/test artifacts
 .playwright-mcp/
@@ -22,8 +26,6 @@ test-results/
 playwright-report/
 
 # Local IDE and OS files
-memory/
-docs/
 .cursor/
 .idea/
 .vscode/
