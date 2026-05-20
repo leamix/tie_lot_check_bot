@@ -1,332 +1,78 @@
 # TIE Check Bot
 
-Серверный демон, который мониторит статус готовности TIE-карточки на [form24.es](https://form24.es/en/lote/tie-status) и присылает заметное уведомление в Telegram, когда карточка готова к получению.
-
-## Возможности
-
-- Автоматическая проверка с настраиваемым интервалом (по умолчанию 30 минут)
-- Ручная проверка по команде `/check` в Telegram
-- Заметное уведомление: закреплённое сообщение + серия follow-up + скриншот результата
-- Команды бота: `/check`, `/status`, `/config`, `/pause`, `/resume`, `/reset`
-- Многопользовательский режим: каждый private chat хранит свои параметры поиска в SQLite
-- Интерактивная настройка города, участка, года и номера лота прямо в Telegram
-- Кэш списков городов/участков в SQLite с TTL 1 год (можно прогреть вручную)
-- Все логи, скриншоты и состояние сохраняются в `memory/`
-
----
-
-## Шаг 1. Создать Telegram бот
-
-1. Открой [@BotFather](https://t.me/BotFather) в Telegram
-2. Отправь команду `/newbot`
-3. Придумай имя (например, `My TIE Monitor`) и username (должен заканчиваться на `bot`, например `my_tie_monitor_bot`)
-4. BotFather пришлёт токен вида `7123456789:AAH...` — **сохрани его**, это `TELEGRAM_BOT_TOKEN`
-5. Найди своего бота в Telegram и нажми **Start** (боту нужно, чтобы ты первый написал ему)
-
-## Шаг 2. Подготовить VPS
-
-Минимальные требования:
-
-- Ubuntu 22.04+ или Debian 11+
-- 512 MB RAM (рекомендуется 1 GB для запаса)
-- Пользователь с правами `sudo`
-- Доступ по SSH-ключу (не по паролю)
-
-Проверь, что SSH-ключ работает:
-
-```bash
-ssh ubuntu@1.2.3.4
-```
-
-Если подключение требует пароль — сначала настрой ключ:
-
-```bash
-ssh-copy-id ubuntu@1.2.3.4
-```
-
-## Шаг 3. Клонировать проект локально
-
-```bash
-cd ~/Projects
-# Если проект уже есть — пропусти
-git clone <your-repo> tie-check-bot
-cd tie-check-bot
-```
-
-## Шаг 4. Создать .env локально
-
-Скопируй пример и заполни значения:
-
-```bash
-cp .env.example .env
-```
-
-Открой `.env` в редакторе и заполни:
-
-```
-TELEGRAM_BOT_TOKEN=7123456789:AAH...          # из шага 1
-CHECK_INTERVAL_MINUTES=30                      # частота проверки (минуты)
-LOT_CACHE_TTL_SECONDS=300                      # TTL lot-кэша (секунды)
-LOG_LEVEL=INFO
-```
-
-Параметры поиска (`город`, `полицейский участок`, `год`, `номер лота`) больше не задаются в `.env`. Каждый пользователь выбирает их в Telegram при первом `/start`; бот сам загружает актуальные города и участки с `form24.es/en/lote/tie-status`.
-
-## Шаг 5. Настроить Makefile под свой сервер
-
-Открой `Makefile` и замени дефолты:
-
-```makefile
-SERVER_USER ?= ubuntu           # пользователь на VPS
-SERVER_HOST ?= 1.2.3.4           # IP или домен сервера
-SERVER_DIR  ?= /opt/tie-bot      # куда положить проект
-SSH_PORT    ?= 22                # нестандартный порт? поменяй
-SSH_KEY     ?= ~/.ssh/id_rsa     # путь к приватному ключу
-```
-
-Либо передавай переменные при каждом вызове: `make deploy SERVER_HOST=1.2.3.4`.
-
-## Шаг 6. Первичная настройка сервера
-
-Ставит Docker, создаёт директорию `/opt/tie-bot`, настраивает права.
-
-```bash
-make setup
-```
-
-Что произойдёт:
-
-1. Подключится по SSH к серверу
-2. Если Docker не установлен — установит `docker.io` и `docker-compose-plugin` через `apt`
-3. Включит и запустит службу Docker
-4. Добавит пользователя в группу `docker`
-5. Создаст `/opt/tie-bot/memory/snapshots` и `/opt/tie-bot/memory/plans`
-
-Если увидишь сообщение `re-login required for docker group` — отключись и подключись снова по SSH (или команды в `make deploy` автоматически используют `sudo`, это не критично).
-
-## Шаг 7. Загрузить .env на сервер
-
-```bash
-make upload-env
-```
-
-Копирует локальный `.env` в `/opt/tie-bot/.env`. Делается один раз при первой настройке и потом **только если меняются секреты** — обычный `make deploy` `.env` не трогает.
-
-## Шаг 8. Деплой и запуск
-
-```bash
-make deploy
-```
-
-Что произойдёт:
-
-1. `rsync` синхронизирует исходники (src/, Dockerfile, docker-compose.yml, pyproject.toml) на сервер. `.env` и `memory/` НЕ трогаются.
-2. На сервере выполнится `docker compose up --build -d`:
-  - Соберёт твой контейнер
-  - Запустит его в фоне
-3. Покажет статус (`docker compose ps`)
-
-Первый build обычно занимает 1-3 минуты.
-
-## Шаг 9. Проверить работу
-
-### 10.1. Посмотреть логи
-
-```bash
-make logs
-```
-
-Должно быть видно:
-
-```
-[INFO] Starting TIE Check Bot (multi-user, interval=30m)
-[INFO] Scheduler started, next check in 30 min
-[INFO] Bot polling started
-```
-
-Выйти из логов — `Ctrl+C` (контейнер продолжит работать).
-
-### 10.2. Проверить Telegram
-
-В Telegram открой своего бота и отправь:
-
-```
-/start
-```
-
-Должен прийти ответ с списком команд.
-Если пользователь ещё не настроен, бот запустит мастер настройки:
-
-1. Выбор города inline-кнопками с пагинацией и поиском
-2. Выбор полицейского участка для выбранного города
-3. Ввод года заявки
-4. Ввод номера лота
-5. Подтверждение и сохранение параметров
-
-```
-/check
-```
-
-Бот сразу проверит статус на сайте и пришлёт результат (обычно 1-3 секунды).
-
-### 10.3. Проверить snapshot
-
-На сервере:
-
-```bash
-make ssh
-ls -la /opt/tie-bot/memory/snapshots/
-```
-
-Должны быть PNG-файлы с временными метками — скриншоты результатов.
-
----
-
-## Повседневное использование
-
-### Обновить код
-
-Поменял что-то локально → задеплой:
-
-```bash
-make deploy
-```
-
-### Посмотреть логи
-
-```bash
-make logs
-```
-
-### Прогреть кэш городов/участков
-
-```bash
-make warm-cache
-```
-
-### Перезапустить
-
-```bash
-make restart
-```
-
-### Остановить
-
-```bash
-make stop
-```
-
-### Открыть SSH-сессию на сервере
-
-```bash
-make ssh
-```
-
-### Команды бота в Telegram
-
-
-| Команда   | Действие                                                       |
-| --------- | -------------------------------------------------------------- |
-| `/start`  | Показать список команд                                         |
-| `/check`  | Немедленная проверка                                           |
-| `/status` | Последний сохранённый результат текущего пользователя          |
-| `/config` | Показать настройки текущего пользователя                       |
-| `/pause`  | Приостановить автопроверку для текущего пользователя           |
-| `/resume` | Возобновить автопроверку для текущего пользователя             |
-| `/reset`  | Сбросить настройки и выбрать город/участок/год/лот заново      |
-
-
----
-
-## Обновить настройки (.env)
-
-Если изменились номер лота, офис, частота или токен:
-
-1. Отредактируй `.env` локально
-2. `make upload-env`
-3. `make restart`
-
----
-
-## Отладка
-
-### Бот не отвечает
-
-```bash
-make logs
-```
-
-Типичные проблемы:
-
-- Неправильный `TELEGRAM_BOT_TOKEN` → `telegram.error.InvalidToken`
-- Не нажал Start у бота → бот не получает сообщения
-- Бот отвечает только в private chat; сообщения из групп игнорируются
-
-### Ошибка скрейпинга
-
-В логах: `Check failed: ...`
-
-1. Посмотри последний скриншот в `memory/snapshots/` — возможно, сайт изменил вёрстку
-2. Используй `/reset`, чтобы заново загрузить актуальные города и участки с сайта
-
-### Контейнер падает и перезапускается
-
-```bash
-make ssh
-cd /opt/tie-bot
-docker compose logs --tail=200
-```
-
-Если `Out of memory` — увеличь RAM на VPS или `shm_size` в `docker-compose.yml`.
-
----
-
-## Как это работает внутри
-
-- **checker.py** — HTTP-запросами получает списки и проверяет статус через backend endpoint формы
-- **scheduler.py** — APScheduler каждые N минут проверяет все активные пользовательские профили
-- **bot.py** — python-telegram-bot, polling-режим, команды и wizard настройки для private chat
-- **notifier.py** — при готовности отправляет одно главное сообщение, закрепляет его и прикрепляет скриншот
-- **state.py** — SQLite (`memory/checks.db`) хранит пользователей, параметры поиска, историю и per-profile флаг «уже уведомлено»
-
-Логика готовности: явный статус `TIE NOT READY YET` имеет приоритет; fallback по лотам срабатывает только если `current_lot > target_lot`, а положительный текст результата напрямую подтверждает готовность.
-
----
-
-## Структура проекта
+Server daemon that monitors TIE card readiness on [form24.es](https://form24.es/en/lote/tie-status) and sends a Telegram alert when your lot is ready for pickup.
+
+## Features
+
+- Periodic checks on a configurable interval (default: 30 minutes)
+- On-demand check via `/check`
+- Ready alert: one message, pinned in chat
+- Bot commands: `/start`, `/check`, `/status`, `/config`, `/pause`, `/resume`, `/reset`
+- Multi-user: each private chat has its own search profile in SQLite (one profile per chat)
+- Setup wizard in Telegram: province, police office, application year, and lot number (inline keyboards with pagination and text search)
+- Province/office lists cached in SQLite for 1 year; lot status cached per office/year with TTL from `LOT_CACHE_TTL_SECONDS` (default 300s)
+- Runtime data under `memory/`: SQLite DB, JSON check log
+
+## Telegram commands
+
+| Command   | Behavior |
+| --------- | -------- |
+| `/start`  | If not configured, starts the setup wizard; otherwise prints the command list |
+| `/check`  | Runs a check immediately (uses lot cache when it already shows ready) |
+| `/status` | Shows the last stored check result for this chat |
+| `/config` | Shows province, office, year, lot, pause state, and check interval |
+| `/pause`  | Pauses scheduled checks for this profile |
+| `/resume` | Resumes scheduled checks |
+| `/reset`  | Deactivates the profile; run `/start` again to reconfigure |
+
+Only private chats are handled; group/supergroup messages are ignored.
+
+## Configuration
+
+Copy `.env.example` to `.env` and set:
+
+| Variable | Required | Default | Purpose |
+| -------- | -------- | ------- | ------- |
+| `TELEGRAM_BOT_TOKEN` | yes | — | Bot token from [@BotFather](https://t.me/BotFather) |
+| `CHECK_INTERVAL_MINUTES` | no | `30` | Scheduler interval |
+| `LOT_CACHE_TTL_SECONDS` | no | `300` | Max age of a fresh “not ready” lot cache before refetch |
+| `LOG_LEVEL` | no | `INFO` | Logging level |
+| `LOT_FETCH_CONCURRENCY` | no | `3` | Parallel remote fetches per scheduler tick |
+| `SOURCE_RETRY_ATTEMPTS` | no | `3` | Retries for form24 HTTP calls |
+| `SOURCE_RETRY_BASE_SECONDS` | no | `1.0` | Retry backoff base |
+| `SOURCE_RETRY_MAX_SECONDS` | no | `12.0` | Retry backoff cap |
+| `SOURCE_BACKOFF_BASE_SECONDS` | no | `60` | Cache error backoff base |
+| `SOURCE_BACKOFF_MAX_SECONDS` | no | `1800` | Cache error backoff cap |
+
+Each user sets search parameters via `/start` in Telegram.
+
+## How it works
+
+- **checker.py** — Loads province/office lists from the tie-status page HTML (`lote_list` JSON). Status checks use HTTP POST to `https://form24.es/en/lote/check/is-ready` (CSRF token from the status page).
+- **scheduler.py** — `AsyncIOScheduler` runs periodic checks for profiles with `is_active=1` and `is_paused=0`. Profiles sharing the same province, office, and year share one remote fetch. Lot cache: if cache says ready, skip remote; if cache is fresh and not ready, reuse cache; otherwise fetch form24 with retries and backoff on errors.
+- **bot.py** — `python-telegram-bot` polling, setup wizard, and commands for private chats.
+- **notifier.py** — On ready (once per profile until status goes not-ready again): pinned alert and optional result photo if `snapshot_path` is set.
+- **state.py** — SQLite at `memory/checks.db` (users, profiles, checks, option cache, lot cache, conversation state); append-only JSON log at `memory/checks.log`.
+
+**Readiness (scheduler and `/check`):** derived from remote lot progress via `build_result_from_remote_status`: ready when `current_lot > your_lot` and years match when both are known. Text markers in the shared remote payload are not used for per-user readiness (remote fetch uses a synthetic `client_lot=1`). A separate `_infer_readiness` path (explicit “not ready” / “ready” text, then lot comparison) exists for full HTTP payloads but is not used by the live bot loop.
+
+## Project layout
 
 ```
 tie-check-bot/
-├── src/tie_bot/          # исходники
-├── tests/                # pytest unit-тесты
-├── memory/               # создаётся автоматически
-│   ├── MEMORY.md         # индекс знаний
-│   ├── snapshots/        # PNG скриншоты каждой проверки
-│   ├── plans/            # планы разработки и деплоя
-│   ├── checks.db         # SQLite с историей
-│   └── checks.log        # JSON-лог всех проверок
-├── docs/                 # design-доки
-├── .env                  # секреты (НЕ в git, НЕ синхронизируется rsync)
-├── .env.example          # шаблон
+├── src/tie_bot/       # application code
+├── tests/             # pytest
+├── memory/            # runtime (created at startup; gitignored)
+│   ├── checks.db
+│   ├── checks.log
+│   └── snapshots/     # optional PNGs
+├── .env.example
 ├── Dockerfile
 ├── docker-compose.yml
-├── Makefile              # команды деплоя
-├── .rsync-exclude        # что не синхронизировать
 └── pyproject.toml
 ```
 
----
-
-## Безопасность
-
-- `.env` никогда не попадает на сервер через rsync — только через `make upload-env`
-- `.env` исключён из синхронизации (`.rsync-exclude`)
-- Бот работает только в private chat; не добавляй его в публичные группы
-- SSH-ключ аутентификация обязательна, пароль в Makefile не используется
-
----
-
-## Локальная разработка (без сервера)
+## Local development
 
 ```bash
 python -m venv .venv
@@ -334,14 +80,25 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 
 cp .env.example .env
-# заполни .env
+# set TELEGRAM_BOT_TOKEN
 
 python -m tie_bot.main
 ```
 
-Тесты:
+Warm province/office cache (optional):
+
+```bash
+python -m tie_bot.main warm-cache
+```
+
+Tests:
 
 ```bash
 pytest
 ```
 
+Docker:
+
+```bash
+docker compose up --build
+```

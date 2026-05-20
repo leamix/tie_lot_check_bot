@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 Makefile
+DEPLOY.md
 
 # Python/runtime artifacts
 __pycache__/
@@ -28,7 +29,8 @@ docs/
 .vscode/
 .DS_Store
 Thumbs.db
-AGENTS.md
+*.md
+!README.md
 
 # Runtime state, logs, and screenshots
 *.db
