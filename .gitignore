@@ -1,0 +1,37 @@
+.env
+.env.*
+!.env.example
+Makefile
+
+# Python/runtime artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.coverage
+
+# Local browser/test artifacts
+.playwright-mcp/
+test-results/
+playwright-report/
+
+# Local IDE and OS files
+memory/
+docs/
+.cursor/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+AGENTS.md
+
+# Runtime state, logs, and screenshots
+*.db
+*.log
+*.tmp
+*.png

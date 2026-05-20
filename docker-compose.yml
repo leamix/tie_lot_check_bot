@@ -1,0 +1,9 @@
+services:
+  tie-bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./memory:/app/memory
+    working_dir: /app
+    shm_size: 256mb
